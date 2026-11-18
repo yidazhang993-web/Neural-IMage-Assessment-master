@@ -1,3 +1,4 @@
+#得出测试集的预测结果
 
 import os
 import torch
@@ -20,9 +21,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 IMAGE_DIR = os.path.join(ROOT, "data", "images")
 LABEL_PATH = os.path.join(ROOT, "data", "test_labels.csv")
-WEIGHT_PATH = os.path.join(ROOT, "weights", "epoch-82.pth")
+WEIGHT_PATH = os.path.join(ROOT, "ckpts", "epoch-75.pth")
 
-OUTPUT_PATH = os.path.join(ROOT, "data", "ava_test_predictions.csv")
+OUTPUT_PATH = os.path.join(ROOT, "ava_test_predictions.csv")
 
 
 # =========================

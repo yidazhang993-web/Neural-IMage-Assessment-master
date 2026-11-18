@@ -17,12 +17,15 @@ import matplotlib.pyplot as plt
 import torch
 import torch.autograd as autograd
 import torch.optim as optim
+# AMP mixed precision: autocast automatically chooses FP16/FP32 per operation, GradScaler handles loss scaling
+from torch.amp import autocast, GradScaler
 
 import torchvision.transforms as transforms
 import torchvision.datasets as dsets
 import torchvision.models as models
 
 from torch.utils.tensorboard import SummaryWriter
+from tqdm import tqdm
 
 from dataset.dataset import AVADataset
 
@@ -35,7 +38,7 @@ def main(config):
     writer = SummaryWriter()
 
     train_transform = transforms.Compose([
-        transforms.Scale(256),
+        transforms.Resize(256),
         transforms.RandomCrop(224),
         transforms.RandomHorizontalFlip(),
         transforms.ToTensor(), 
@@ -43,13 +46,13 @@ def main(config):
             std=[0.229, 0.224, 0.225])])
 
     val_transform = transforms.Compose([
-        transforms.Scale(256),
+        transforms.Resize(256),
         transforms.RandomCrop(224),
         transforms.ToTensor(), 
         transforms.Normalize(mean=[0.485, 0.456, 0.406], 
             std=[0.229, 0.224, 0.225])])
 
-    base_model = models.vgg16(pretrained=True)
+    base_model = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1)
     model = NIMA(base_model)
 
     if config.warm_start:
@@ -76,6 +79,9 @@ def main(config):
             param_num += param.numel()
     print('Trainable params: %.2f million' % (param_num / 1e6))
 
+    # Gradient scaler, only created when --amp is enabled
+    scaler = GradScaler() if config.amp else None
+
     if config.train:
         trainset = AVADataset(csv_file=config.train_csv_file, root_dir=config.img_path, transform=train_transform)
         valset = AVADataset(csv_file=config.val_csv_file, root_dir=config.img_path, transform=val_transform)
@@ -91,23 +97,41 @@ def main(config):
         val_losses = []
         for epoch in range(config.warm_start_epoch, config.epochs):
             batch_losses = []
-            for i, data in enumerate(train_loader):
+            pbar = tqdm(train_loader, desc='Epoch %d/%d' % (epoch + 1, config.epochs), unit='batch')
+            for i, data in enumerate(pbar):
                 images = data['image'].to(device)
                 labels = data['annotations'].to(device).float()
-                outputs = model(images)
-                outputs = outputs.view(-1, 10, 1)
 
-                optimizer.zero_grad()
+                if config.amp:
+                    # AMP path: forward and loss inside FP16 accelerated context
+                    with autocast('cuda'):
+                        outputs = model(images)
+                        outputs = outputs.view(-1, 10, 1)
+                        loss = emd_loss(labels, outputs)
+                    optimizer.zero_grad()
+                    # scale loss up to prevent small gradients underflowing to 0 in FP16
+                    scaler.scale(loss).backward()
+                    # restore gradients to original scale and update parameters
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    # original FP32 path (five-step training procedure)
+                    outputs = model(images)
+                    outputs = outputs.view(-1, 10, 1)
 
-                loss = emd_loss(labels, outputs)
+                    optimizer.zero_grad()
+
+                    loss = emd_loss(labels, outputs)
+
+                    loss.backward()
+
+                    optimizer.step()
+
                 batch_losses.append(loss.item())
 
-                loss.backward()
-
-                optimizer.step()
-
-                print('Epoch: %d/%d | Step: %d/%d | Training EMD loss: %.4f' % (epoch + 1, config.epochs, i + 1, len(trainset) // config.train_batch_size + 1, loss.data[0]))
-                writer.add_scalar('batch train loss', loss.data[0], i + epoch * (len(trainset) // config.train_batch_size + 1))
+                # update the loss shown on the right of the progress bar
+                pbar.set_postfix(loss=f'{loss.item():.4f}')
+                writer.add_scalar('batch train loss', loss.item(), i + epoch * (len(trainset) // config.train_batch_size + 1))
 
             avg_loss = sum(batch_losses) / (len(trainset) // config.train_batch_size + 1)
             train_losses.append(avg_loss)
@@ -219,6 +243,7 @@ if __name__ == '__main__':
     parser.add_argument('--epochs', type=int, default=100)
 
     # misc
+    parser.add_argument('--amp', action='store_true', help='use AMP mixed precision for training')
     parser.add_argument('--ckpt_path', type=str, default='./ckpts')
     parser.add_argument('--multi_gpu', action='store_true')
     parser.add_argument('--gpu_ids', type=list, default=None)

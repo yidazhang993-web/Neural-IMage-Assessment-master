@@ -1,0 +1,39 @@
+NIMA 全量训练收官报告
+生成时间：2026-11-18
+
+== 训练配置 ==
+启动命令：
+D:\anaconda3\envs\pytorch\python.exe main.py --train --amp --train_csv_file ./data/train_labels_clean.csv --val_csv_file ./data/val_labels_clean.csv --train_batch_size 64 --val_batch_size 64 --conv_base_lr 5e-4 --dense_lr 5e-3 --decay --ckpt_path ./ckpts
+
+硬件：RTX 3060 12GB，AMP 混合精度，batch 64，约 32 分钟/epoch
+数据：train_labels_clean.csv（229,975 张，已剔除 6 张损坏图）、val_labels_clean.csv（12,691 张）
+学习率：conv_base_lr=5e-4、dense_lr=5e-3（按 README 推荐，与代码默认值相反），每 10 epoch ×0.95 衰减
+早停：patience=10；实际跑满 80 轮上限自然结束
+
+== 训练结果 ==
+总轮数：80
+最优轮数：75（权重 ckpts/epoch-75.pth）
+最低验证集 EMD：0.071286
+每轮 loss 明细见 training_losses.csv
+
+== 测试集验收（12,818 张，ckpts/epoch-75.pth）==
+SRCC = 0.618
+PLCC = 0.634
+平均分数偏差 = -0.022（几乎无系统性高估/低估）
+预测明细：ava_test_predictions_selftrain.csv
+
+== 对比 ==
+                        本模型          旧第三方权重(epoch-82)   参考
+SRCC                    0.618           0.361                  原论文 VGG16 约 0.61
+PLCC                    0.634           0.325                  原论文 VGG16 约 0.62
+平均分数偏差            -0.022          +0.517（系统性高估）
+验证集 EMD              0.0713          —                      仓库作者 0.069（其权重未收敛）
+
+结论：自训权重 SRCC 提升约 71%（0.361→0.618），PLCC 提升约 95%（0.325→0.634），
+排序与打分能力均达到原论文 VGG16 量级，显著优于旧第三方权重；
+验证集 EMD 与仓库作者公开成绩（0.069）差距仅 0.002，复现成功。
+旧权重“整体高估 0.52 分”的系统性偏差已被消除（新偏差 -0.022，可忽略）。
+
+备注：
+- 训练结束后主进程因 Windows DataLoader worker 退出问题悬挂，已手动清理，不影响权重与日志完整性。
+- 权重文件（ckpts/）体积超过 GitHub 100MB 限制，仅保留在本地，未入库。
