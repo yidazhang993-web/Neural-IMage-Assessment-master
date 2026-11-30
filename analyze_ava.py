@@ -38,7 +38,7 @@ def spearman(x, y):
 
 
 def load_data():
-    pred = pd.read_csv("ava_test_predictions.csv")
+    pred = pd.read_csv(os.path.join("csvs", "ava_test_predictions.csv"))
     labels = pd.read_csv("data/test_labels.csv", header=None)
     labels.columns = ["image_num"] + [f"gt_vote_{i}" for i in range(1, 11)]
     labels["image_num"] = labels["image_num"].astype(int)
@@ -99,7 +99,7 @@ def main():
 
     # ---------- 类别偏好 ----------
     cat = category_table(df)
-    cat.to_csv("analysis_by_category02.csv", index=False, encoding="utf-8-sig")
+    cat.to_csv(os.path.join("csvs", "analysis_by_category02.csv"), index=False, encoding="utf-8-sig")
 
     print(f"\n========== 类别偏好（n>=100，共 {len(cat)} 类，按模型打分降序）==========")
     print(f"{'类别':<32}{'n':>6}{'模型分':>9}{'人工分':>9}{'偏差':>8}{'类内SRCC':>10}")
@@ -130,7 +130,7 @@ def main():
     anomalies = df.sort_values("abs_diff", ascending=False)[cols].head(30).copy()
     anomalies["path"] = anomalies["image_num"].apply(
         lambda x: os.path.join("data", "images", f"{x}.jpg"))
-    anomalies.to_csv("analysis_anomalies02.csv", index=False, encoding="utf-8-sig")
+    anomalies.to_csv(os.path.join("csvs", "analysis_anomalies02.csv"), index=False, encoding="utf-8-sig")
 
     # ---------- 复制异常图片到 anomaly_review02/（沿用 01 版命名规则）----------
     over_dir = os.path.join("anomaly_review02", "1_模型高估_人工低模型高")
