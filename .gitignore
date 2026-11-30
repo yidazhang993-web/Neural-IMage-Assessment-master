@@ -32,6 +32,10 @@ results/
 # ===== 视频评分中间帧 =====
 frames/
 
+# ===== 视频素材与回放成品（体积大，不入库）=====
+video-test/
+scored_videos/
+
 # ===== 编辑器与系统文件 =====
 .vscode/
 .idea/
